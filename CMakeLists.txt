@@ -17,7 +17,13 @@ set_target_properties(VirtualCan PROPERTIES OUTPUT_NAME VirtualCan)
 add_executable(VirtualECU VirtualECU/main.cpp)
 target_link_libraries(VirtualECU PRIVATE VirtualCan)
 add_subdirectory(third_party/As_dbc)
-add_executable(CanMaster CanMaster/main.cpp)
+add_executable(CanMaster
+    CanMaster/main.cpp
+    CanMaster/UdsResponder.cpp
+    CanMaster/UdsResponder.h
+    CanMaster/UdsConfigDialog.cpp
+    CanMaster/UdsConfigDialog.h
+)
 target_include_directories(CanMaster PRIVATE VirtualCan/include)
 target_link_libraries(CanMaster PRIVATE VirtualCan As::dbc Qt6::Core Qt6::Widgets)
 if(COMMAND as_dbc_deploy_runtime)
