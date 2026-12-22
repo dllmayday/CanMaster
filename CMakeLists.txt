@@ -117,6 +117,8 @@ add_executable(CanMaster
     CanMaster/app/BusSession.cpp
     CanMaster/app/MainWindow.h
     CanMaster/app/MainWindow.cpp
+    CanMaster/app/UiTheme.h
+    CanMaster/app/UiTheme.cpp
     CanMaster/model/TraceFrame.h
     CanMaster/model/TraceModel.h
     CanMaster/model/TraceModel.cpp

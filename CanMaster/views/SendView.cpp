@@ -135,6 +135,7 @@ void SendView::buildUi()
     auto *formButtons = new QHBoxLayout();
     auto *addBtn = new QPushButton(QStringLiteral("添加到列表"), form);
     m_sendNowBtn = new QPushButton(QStringLiteral("立即发送"), form);
+    m_sendNowBtn->setProperty("accent", true);
     formButtons->addStretch(1);
     formButtons->addWidget(addBtn);
     formButtons->addWidget(m_sendNowBtn);
@@ -188,6 +189,7 @@ void SendView::buildUi()
     m_listIntervalSpin->setSuffix(QStringLiteral(" ms"));
     bottom->addWidget(m_listIntervalSpin);
     m_startListBtn = new QPushButton(QStringLiteral("启动列表发送"), listBox);
+    m_startListBtn->setProperty("accent", true);
     m_stopListBtn = new QPushButton(QStringLiteral("停止"), listBox);
     m_stopListBtn->setEnabled(false);
     bottom->addWidget(m_startListBtn);

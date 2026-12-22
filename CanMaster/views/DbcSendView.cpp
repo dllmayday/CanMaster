@@ -74,6 +74,7 @@ void DbcSendView::buildUi()
     m_intervalSpin->setValue(100);
     m_intervalSpin->setSuffix(QStringLiteral(" ms"));
     m_sendBtn = new QPushButton(QStringLiteral("发送"), this);
+    m_sendBtn->setProperty("accent", true);
     m_stopBtn = new QPushButton(QStringLiteral("停止"), this);
     m_stopBtn->setEnabled(false);
 

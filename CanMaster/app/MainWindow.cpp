@@ -12,6 +12,7 @@
 #include <QPushButton>
 #include <QSize>
 #include <QStatusBar>
+#include <QStyle>
 #include <QToolBar>
 
 #include "DockAreaWidget.h"
@@ -71,6 +72,7 @@ void MainWindow::buildToolBar()
     bar->addWidget(m_busCombo);
 
     m_connectBtn = new QPushButton(QStringLiteral("连接总线"), this);
+    m_connectBtn->setProperty("accent", true);   // 主操作用强调色
     bar->addWidget(m_connectBtn);
     bar->addSeparator();
 
@@ -82,6 +84,8 @@ void MainWindow::buildToolBar()
 
     bar->addSeparator();
     m_statusLabel = new QLabel(QStringLiteral("未连接"), this);
+    m_statusLabel->setObjectName(QStringLiteral("statusChip"));
+    m_statusLabel->setProperty("online", false);
     bar->addWidget(m_statusLabel);
 
     connect(m_connectBtn, &QPushButton::clicked, this, &MainWindow::toggleConnection);
@@ -106,6 +110,7 @@ void MainWindow::buildDocks()
     m_dockManager->addDockWidget(ads::CenterDockWidgetArea, m_canDock);
 
     m_logView = new QPlainTextEdit(this);
+    m_logView->setObjectName(QStringLiteral("logView"));
     m_logView->setReadOnly(true);
     m_logView->setMaximumBlockCount(5000);
     m_logDock = new ads::CDockWidget(m_dockManager, QStringLiteral("日志"));
@@ -240,6 +245,9 @@ void MainWindow::updateConnectionUi(bool open, const QString &name)
     m_connectBtn->setText(open ? QStringLiteral("断开总线") : QStringLiteral("连接总线"));
     m_statusLabel->setText(open ? QStringLiteral("已连接：%1").arg(name)
                                 : QStringLiteral("未连接"));
+    m_statusLabel->setProperty("online", open);
+    m_statusLabel->style()->unpolish(m_statusLabel);
+    m_statusLabel->style()->polish(m_statusLabel);
     m_busCombo->setEnabled(!open);
     if (open)
         m_busCombo->setItemText(m_busCombo->currentIndex(), name);
