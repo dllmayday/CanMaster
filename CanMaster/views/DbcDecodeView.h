@@ -46,6 +46,7 @@ private:
     void togglePaused();
     void clearAll();
     void rebuildDetail();
+    void applyDefaultColumnWidths();
 
     void onFramesLogged(const QVector<TraceFrame> &frames);
     co::Task uiLoop();

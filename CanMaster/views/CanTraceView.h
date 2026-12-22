@@ -42,6 +42,7 @@ private:
     void applyFilters();
     void togglePaused();
     void clearAll();
+    void applyDefaultColumnWidths();
 
     void onFramesLogged(const QVector<TraceFrame> &frames);
     co::Task flushLoop();

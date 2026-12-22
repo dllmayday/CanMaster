@@ -19,7 +19,7 @@
 namespace {
 constexpr int kFlushIntervalMs = 30;   ///< 协程轮询间隔
 constexpr int kMaxRowsPerFlush = 200;  ///< 每次入表行数上限（单次 insertRows 成本可控）
-constexpr int kMaxPendingRows = 200000;
+constexpr int kMaxPendingRows = 9999;
 } // namespace
 
 CanTraceView::CanTraceView(QWidget *parent) : QWidget(parent)
@@ -54,7 +54,7 @@ void CanTraceView::buildUi()
     m_limitSpin = new QSpinBox(this);
     m_limitSpin->setRange(1000, 1000000);
     m_limitSpin->setSingleStep(10000);
-    m_limitSpin->setValue(200000);
+    m_limitSpin->setValue(9999);
     m_limitSpin->setSuffix(QStringLiteral(" 行"));
     m_countLabel = new QLabel(QStringLiteral("0 帧"), this);
 
@@ -105,8 +105,10 @@ void CanTraceView::buildUi()
     m_table->setShowGrid(false);
     m_table->verticalHeader()->setVisible(false);
     m_table->verticalHeader()->setDefaultSectionSize(22);
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->horizontalHeader()->setHighlightSections(false);
+    applyDefaultColumnWidths();
     root->addWidget(m_table, 1);
 
     connect(m_pauseBtn, &QPushButton::clicked, this, &CanTraceView::togglePaused);
@@ -151,6 +153,26 @@ void CanTraceView::clearAll()
     m_pending.clear();
     m_model->clearFrames();
     m_countLabel->setText(QStringLiteral("0 帧"));
+}
+
+void CanTraceView::applyDefaultColumnWidths()
+{
+    if (!m_table)
+        return;
+
+    // 各列默认宽度；最后一列（数据）由 stretchLastSection 自动铺满剩余空间
+    static const struct
+    {
+        int column;
+        int width;
+    } kWidths[] = {
+        {TraceModel::ColSeq, 60},        {TraceModel::ColTime, 110},
+        {TraceModel::ColChannel, 130},   {TraceModel::ColId, 96},
+        {TraceModel::ColFrameType, 80},  {TraceModel::ColCanType, 80},
+        {TraceModel::ColDirection, 60},  {TraceModel::ColLength, 56},
+    };
+    for (const auto &item : kWidths)
+        m_table->setColumnWidth(item.column, item.width);
 }
 
 void CanTraceView::onFramesLogged(const QVector<TraceFrame> &frames)

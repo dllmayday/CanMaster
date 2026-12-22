@@ -77,6 +77,7 @@ void DbcDecodeView::buildUi()
     m_table->setShowGrid(false);
     m_table->verticalHeader()->setVisible(false);
     m_table->verticalHeader()->setDefaultSectionSize(22);
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_table->horizontalHeader()->setStretchLastSection(true);
 
     m_detail = new QTableWidget(0, 11, this);
@@ -86,11 +87,14 @@ void DbcDecodeView::buildUi()
           QStringLiteral("变换比例"), QStringLiteral("变换偏移"), QStringLiteral("起始位"),
           QStringLiteral("位宽"), QStringLiteral("注释") });
     m_detail->horizontalHeader()->setStretchLastSection(true);
+    m_detail->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_detail->verticalHeader()->setVisible(false);
     m_detail->verticalHeader()->setDefaultSectionSize(22);
     m_detail->setAlternatingRowColors(true);
     m_detail->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_detail->setSelectionBehavior(QAbstractItemView::SelectRows);
+
+    applyDefaultColumnWidths();
 
     auto *splitter = new QSplitter(Qt::Vertical, this);
     splitter->addWidget(m_table);
@@ -141,6 +145,40 @@ void DbcDecodeView::togglePaused()
 {
     m_paused = !m_paused;
     m_pauseBtn->setText(m_paused ? QStringLiteral("继续") : QStringLiteral("暂停"));
+}
+
+void DbcDecodeView::applyDefaultColumnWidths()
+{
+    // 上表：最后一列（数据）由 stretchLastSection 铺满
+    if (m_table) {
+        static const struct
+        {
+            int column;
+            int width;
+        } kWidths[] = {
+            {DbcTraceModel::ColSeq, 60},       {DbcTraceModel::ColTime, 110},
+            {DbcTraceModel::ColName, 170},     {DbcTraceModel::ColId, 110},
+            {DbcTraceModel::ColFrameType, 80}, {DbcTraceModel::ColDirection, 60},
+            {DbcTraceModel::ColCount, 70},     {DbcTraceModel::ColLength, 56},
+        };
+        for (const auto &item : kWidths)
+            m_table->setColumnWidth(item.column, item.width);
+    }
+
+    // 下表：信号详情，最后一列（注释）铺满
+    if (m_detail) {
+        static const struct
+        {
+            int column;
+            int width;
+        } kDetailWidths[] = {
+            {0, 50},   {1, 170}, {2, 110}, {3, 110},
+            {4, 120},  {5, 70},  {6, 90},  {7, 90},
+            {8, 80},   {9, 70},
+        };
+        for (const auto &item : kDetailWidths)
+            m_detail->setColumnWidth(item.column, item.width);
+    }
 }
 
 void DbcDecodeView::clearAll()

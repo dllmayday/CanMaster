@@ -27,8 +27,6 @@ struct TraceFrame
     int            length = 0;
     QByteArray     data;
     QString        channel;            ///< 源通道（虚拟总线名）
-    double         responseMs = -1.0;  ///< Rx：与最近一条未配对 Tx 的间隔；Tx 行不使用
-    double         periodMs = -1.0;    ///< 与同 ID 同方向上一帧的间隔
 
     QString idText() const { return QStringLiteral("0x%1").arg(id, 0, 16).toUpper(); }
 
@@ -47,20 +45,6 @@ struct TraceFrame
     {
         return QDateTime::fromMSecsSinceEpoch(timestampUs / 1000)
             .toString(QStringLiteral("hh:mm:ss.zzz"));
-    }
-
-    QString responseText() const
-    {
-        if (responseMs < 0.0)
-            return QString();
-        return QString::number(responseMs, 'f', 3);
-    }
-
-    QString periodText() const
-    {
-        if (periodMs < 0.0)
-            return QString();
-        return QString::number(periodMs, 'f', 1);
     }
 };
 

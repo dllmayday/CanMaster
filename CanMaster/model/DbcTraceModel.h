@@ -38,7 +38,6 @@ public:
         ColCount,
         ColLength,
         ColData,
-        ColPeriodMs,
         ColumnCount
     };
 

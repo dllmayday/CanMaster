@@ -24,21 +24,20 @@ int DbcTraceModel::columnCount(const QModelIndex &parent) const
 
 void DbcTraceModel::setDatabase(const as::dbc::DbcDatabase *database)
 {
-    beginResetModel();
-    m_rows.clear();
-    m_index.clear();
+    clearFrames();   // 走 removeRows，避免 reset 把视图列宽恢复成默认值
     m_db = database;
-    endResetModel();
 }
 
 void DbcTraceModel::clearFrames()
 {
     if (m_rows.isEmpty())
         return;
-    beginResetModel();
+    // 用 removeRows 而不是 reset：reset 会让 QHeaderView 把列宽恢复成默认值
+    beginRemoveRows(QModelIndex(), 0, m_rows.size() - 1);
     m_rows.clear();
+    m_rows.squeeze();
     m_index.clear();
-    endResetModel();
+    endRemoveRows();
 }
 
 const QVector<as::dbc::DecodedSignal> &DbcTraceModel::signalsAt(int row) const
@@ -89,8 +88,6 @@ void DbcTraceModel::appendFrames(const QVector<TraceFrame> &frames)
             if (!row)
                 continue;
 
-            if (row->frame.timestampUs > 0)
-                row->frame.periodMs = double(frame.timestampUs - row->frame.timestampUs) / 1000.0;
             row->frame = frame;
             row->count += 1;
             if (m_db)
@@ -152,20 +149,18 @@ QVariant DbcTraceModel::data(const QModelIndex &index, int role) const
         case ColCount:     return row.count;
         case ColLength:    return frame.length;
         case ColData:      return frame.dataText();
-        case ColPeriodMs:  return frame.periodText();
         default:           return QVariant();
         }
     }
 
     if (role == Qt::TextAlignmentRole) {
         switch (index.column()) {
-        case ColSeq:
-        case ColCount:
-        case ColLength:
-        case ColPeriodMs:
-            return QVariant(int(Qt::AlignRight | Qt::AlignVCenter));
-        case ColDirection:
-            return QVariant(int(Qt::AlignHCenter | Qt::AlignVCenter));
+        // case ColSeq:
+        // case ColCount:
+        // case ColLength:
+        //     return QVariant(int(Qt::AlignRight | Qt::AlignVCenter));
+        // case ColDirection:
+        //     return QVariant(int(Qt::AlignHCenter | Qt::AlignVCenter));
         default:
             return QVariant();
         }
@@ -198,7 +193,6 @@ QVariant DbcTraceModel::headerData(int section, Qt::Orientation orientation, int
     case ColCount:     return QStringLiteral("计数");
     case ColLength:    return QStringLiteral("长度");
     case ColData:      return QStringLiteral("数据(Hex)");
-    case ColPeriodMs:  return QStringLiteral("周期(ms)");
     default:           return QVariant();
     }
 }
