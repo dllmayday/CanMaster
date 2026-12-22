@@ -1,0 +1,2 @@
+# 预编译第三方包按二进制原样保存，避免 CRLF 归一化破坏 .dll/.dll.a/cmake 包的字节一致性
+third_party/qads/** -text
