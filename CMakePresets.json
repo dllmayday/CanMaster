@@ -11,7 +11,8 @@
         "CMAKE_C_COMPILER": "C:/Qt/Tools/mingw1310_64/bin/gcc.exe",
         "CMAKE_CXX_COMPILER": "C:/Qt/Tools/mingw1310_64/bin/g++.exe",
         "CMAKE_PREFIX_PATH": "C:/Qt/6.8.3/mingw_64",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "QADS_ROOT": "${sourceDir}/third_party/qads"
       }
     },
     {

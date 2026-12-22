@@ -1,4 +1,4 @@
-# Windows Virtual CAN Bus (第一版源码工程)
+# Windows Virtual CAN Bus
 
 独立用户态 Windows 虚拟 CAN 总线。多个进程加载 `VirtualCan.dll` 后使用同一命名总线；每个进程拥有独立接收队列，发送帧广播给其他连接进程。
 

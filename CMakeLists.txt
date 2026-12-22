@@ -19,13 +19,95 @@ target_link_libraries(VirtualECU PRIVATE VirtualCan)
 add_subdirectory(third_party/As_dbc)
 
 # ── Qt-Advanced-Docking-System：可停靠 / 可浮动的主界面 ──
-# 以 git submodule 引入（third_party/Qt-Advanced-Docking-System，见 .gitmodules）。
-# 首次克隆后需执行：git submodule update --init --recursive
-# 只编静态库、跳过示例；显式给 ADS_VERSION，避免浅克隆没有 git tag 时版本探测失败
-set(ADS_VERSION 4.4.1 CACHE STRING "" FORCE)
-set(BUILD_STATIC ON CACHE BOOL "" FORCE)
-set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-add_subdirectory(third_party/Qt-Advanced-Docking-System EXCLUDE_FROM_ALL)
+# 优先复用已编译好的安装目录 third_party/qads（CMake install 前缀布局）：
+#   qads/include/qtadvanceddocking-qt6/*.h      头文件
+#   qads/lib/libqtadvanceddocking-qt6.dll.a     MinGW 导入库（静态版为 .a）
+#   qads/lib/cmake/qtadvanceddocking-qt6/*.cmake 导出的 CMake 包（ads::qtadvanceddocking-qt6）
+#   qads/bin/libqtadvanceddocking-qt6.dll       运行期 DLL（构建后自动拷到 exe 旁）
+# 可整体用 -DQADS_ROOT=<另一个前缀> 指到别处；找不到才编译子模块静态库。
+set(QADS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/qads"
+    CACHE PATH "预编译 Qt-Advanced-Docking-System 安装前缀")
+
+set(_qads_prefixes "")
+foreach(_cand "${QADS_ROOT}" "$ENV{QADS_ROOT}")
+    if(_cand AND IS_DIRECTORY "${_cand}")
+        list(APPEND _qads_prefixes "${_cand}")
+    endif()
+endforeach()
+list(APPEND _qads_prefixes
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/qads-prebuilt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/qtadvanceddocking-prebuilt")
+
+set(QADS_TARGET "")
+set(QADS_RUNTIME_DLLS "")
+
+# 1) 首选安装目录里导出的 CMake 包（能得到正确的 include/lib/DLL 信息）
+foreach(_prefix ${_qads_prefixes})
+    find_package(qtadvanceddocking-qt6 CONFIG QUIET
+        PATHS "${_prefix}/lib/cmake/qtadvanceddocking-qt6" NO_DEFAULT_PATH)
+    if(TARGET ads::qtadvanceddocking-qt6)
+        set(QADS_TARGET ads::qtadvanceddocking-qt6)
+        message(STATUS "使用预编译 Qt-Advanced-Docking-System: ${_prefix}")
+        get_target_property(_qads_loc ads::qtadvanceddocking-qt6 IMPORTED_LOCATION_RELEASE)
+        if(NOT _qads_loc)
+            get_target_property(_qads_loc ads::qtadvanceddocking-qt6 IMPORTED_LOCATION)
+        endif()
+        if(_qads_loc MATCHES "\\.dll$")
+            list(APPEND QADS_RUNTIME_DLLS "${_qads_loc}")
+        elseif(EXISTS "${_prefix}/bin")
+            file(GLOB _qads_dlls "${_prefix}/bin/*qtadvanceddocking*.dll")
+            list(APPEND QADS_RUNTIME_DLLS ${_qads_dlls})
+        endif()
+        break()
+    endif()
+endforeach()
+
+# 2) 退回按目录结构手工查找（同 qads 布局，允许没有 CMake 包文件）
+if(NOT QADS_TARGET)
+    find_path(QADS_INCLUDE_DIR NAMES DockManager.h
+        PATH_SUFFIXES include/qtadvanceddocking-qt6 include src
+        PATHS ${_qads_prefixes} NO_DEFAULT_PATH)
+    find_library(QADS_LIBRARY NAMES qtadvanceddocking-qt6_static qtadvanceddocking-qt6 qtadvanceddocking
+        PATH_SUFFIXES lib lib/x64 x64/lib
+        PATHS ${_qads_prefixes} NO_DEFAULT_PATH)
+    if(QADS_INCLUDE_DIR AND QADS_LIBRARY)
+        message(STATUS "使用预编译 Qt-Advanced-Docking-System: ${QADS_LIBRARY}")
+        add_library(qads_prebuilt UNKNOWN IMPORTED)
+        set_target_properties(qads_prebuilt PROPERTIES
+            IMPORTED_LOCATION "${QADS_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${QADS_INCLUDE_DIR}")
+        if(QADS_LIBRARY MATCHES "_static")
+            set_property(TARGET qads_prebuilt APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS ADS_STATIC)
+        endif()
+        target_link_libraries(qads_prebuilt INTERFACE Qt6::Widgets)
+        set(QADS_TARGET qads_prebuilt)
+        if(NOT QADS_LIBRARY MATCHES "_static")
+            foreach(_prefix ${_qads_prefixes})
+                file(GLOB _qads_dlls "${_prefix}/bin/*qtadvanceddocking*.dll")
+                list(APPEND QADS_RUNTIME_DLLS ${_qads_dlls})
+            endforeach()
+        endif()
+    endif()
+endif()
+
+# 3) 都不存在则编译子模块
+if(NOT QADS_TARGET)
+    message(STATUS "未找到预编译 Qt-Advanced-Docking-System，编译子模块静态库")
+    set(ADS_VERSION 4.4.1 CACHE STRING "" FORCE)
+    set(BUILD_STATIC ON CACHE BOOL "" FORCE)
+    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/Qt-Advanced-Docking-System EXCLUDE_FROM_ALL)
+    set(QADS_TARGET qtadvanceddocking-qt6)
+endif()
+
+# 预编译为动态库时，把 DLL 拷到可执行文件旁边，避免运行期缺库
+function(qads_deploy_runtime target)
+    if(QADS_RUNTIME_DLLS)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${QADS_RUNTIME_DLLS} "$<TARGET_FILE_DIR:${target}>"
+            VERBATIM)
+    endif()
+endfunction()
 
 # ── CanMaster：按模块组织（app / model / views / widgets）──
 add_executable(CanMaster
@@ -60,9 +142,10 @@ add_executable(CanMaster
 target_include_directories(CanMaster PRIVATE VirtualCan/include ${CMAKE_CURRENT_SOURCE_DIR}/CanMaster)
 # 视图刷新/发送循环用 C++20 协程实现（co_await 定时挂起，避免阻塞事件循环）
 set_target_properties(CanMaster PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-target_link_libraries(CanMaster PRIVATE VirtualCan As::dbc Qt6::Core Qt6::Widgets qtadvanceddocking-qt6)
+target_link_libraries(CanMaster PRIVATE VirtualCan As::dbc Qt6::Core Qt6::Widgets ${QADS_TARGET})
 if(COMMAND as_dbc_deploy_runtime)
  as_dbc_deploy_runtime(CanMaster)
 endif()
+qads_deploy_runtime(CanMaster)
 add_custom_command(TARGET CanMaster POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:VirtualCan>" "$<TARGET_FILE_DIR:CanMaster>" VERBATIM)
 add_custom_command(TARGET VirtualECU POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:VirtualCan>" "$<TARGET_FILE_DIR:VirtualECU>" VERBATIM)
