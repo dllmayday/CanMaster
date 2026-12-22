@@ -110,8 +110,24 @@ function(qads_deploy_runtime target)
 endfunction()
 
 # ── CanMaster：按模块组织（app / model / views / widgets）──
+# ── CanMaster 程序图标 ──
+# app.ico 既作为 Windows 资源嵌入 exe（资源管理器/任务栏图标），
+# 也通过 qrc 嵌入供 QIcon 使用（窗口图标）；.rc 在构建目录生成，内容为绝对路径。
+if(NOT CMAKE_RC_COMPILER OR NOT CMAKE_RC_COMPILER MATCHES "mingw1310_64")
+    get_filename_component(_mingw_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    if(EXISTS "${_mingw_bin}/windres.exe")
+        # 必须和 C++ 编译器同源：CMake 可能自动探测到别的 32 位 windres，链接 DLL/exe 会报 i386 不兼容
+        set(CMAKE_RC_COMPILER "${_mingw_bin}/windres.exe" CACHE FILEPATH "Windows 资源编译器" FORCE)
+    endif()
+endif()
+enable_language(RC)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/canmaster.rc"
+     "IDI_ICON1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/CanMaster/resources/app.ico\"\n")
+
 add_executable(CanMaster
     CanMaster/main.cpp
+    CanMaster/resources/canmaster.qrc
+    "${CMAKE_CURRENT_BINARY_DIR}/canmaster.rc"
     CanMaster/app/Co.h
     CanMaster/app/BusSession.h
     CanMaster/app/BusSession.cpp
@@ -143,7 +159,7 @@ add_executable(CanMaster
 )
 target_include_directories(CanMaster PRIVATE VirtualCan/include ${CMAKE_CURRENT_SOURCE_DIR}/CanMaster)
 # 视图刷新/发送循环用 C++20 协程实现（co_await 定时挂起，避免阻塞事件循环）
-set_target_properties(CanMaster PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+set_target_properties(CanMaster PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON AUTORCC ON)
 target_link_libraries(CanMaster PRIVATE VirtualCan As::dbc Qt6::Core Qt6::Widgets ${QADS_TARGET})
 if(COMMAND as_dbc_deploy_runtime)
  as_dbc_deploy_runtime(CanMaster)

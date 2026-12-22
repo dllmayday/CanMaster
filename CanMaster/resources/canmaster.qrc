@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/canmaster">
+        <file alias="logo.ico">app.ico</file>
+    </qresource>
+</RCC>
