@@ -39,6 +39,8 @@ private:
     void buildToolBar();
     void buildDocks();
     void buildMenus();
+    /// 按需显示的视图在勾选时并入中央区域形成页签
+    void dockIntoCenterOnDemand(ads::CDockWidget *dock);
 
     void toggleConnection();
     void loadDbc();

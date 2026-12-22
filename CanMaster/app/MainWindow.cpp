@@ -100,32 +100,49 @@ void MainWindow::buildDocks()
     connect(m_sendView, &SendView::logMessage, this, &MainWindow::appendLog);
     connect(m_dbcSendView, &DbcSendView::logMessage, this, &MainWindow::appendLog);
 
-    // 中央：CAN 轨迹视图
+    // 默认只显示：中央 CAN 轨迹视图 + 下方日志视图
     m_canDock = new ads::CDockWidget(m_dockManager, QStringLiteral("CAN 视图"));
     m_canDock->setWidget(m_canView);
     m_dockManager->addDockWidget(ads::CenterDockWidgetArea, m_canDock);
-
-    // 右侧：DBC 解析视图
-    m_dbcDock = new ads::CDockWidget(m_dockManager, QStringLiteral("DBC 视图"));
-    m_dbcDock->setWidget(m_dbcView);
-    m_dockManager->addDockWidget(ads::RightDockWidgetArea, m_dbcDock);
-
-    // 下方：发送 / DBC 发送 / 日志 三个页签
-    m_sendDock = new ads::CDockWidget(m_dockManager, QStringLiteral("发送数据"));
-    m_sendDock->setWidget(m_sendView);
-    ads::CDockAreaWidget *bottomArea =
-        m_dockManager->addDockWidget(ads::BottomDockWidgetArea, m_sendDock);
-
-    m_dbcSendDock = new ads::CDockWidget(m_dockManager, QStringLiteral("DBC 发送"));
-    m_dbcSendDock->setWidget(m_dbcSendView);
-    m_dockManager->addDockWidget(ads::BottomDockWidgetArea, m_dbcSendDock, bottomArea);
 
     m_logView = new QPlainTextEdit(this);
     m_logView->setReadOnly(true);
     m_logView->setMaximumBlockCount(5000);
     m_logDock = new ads::CDockWidget(m_dockManager, QStringLiteral("日志"));
     m_logDock->setWidget(m_logView);
-    m_dockManager->addDockWidget(ads::BottomDockWidgetArea, m_logDock, bottomArea);
+    m_dockManager->addDockWidget(ads::BottomDockWidgetArea, m_logDock);
+
+    // 其余视图先不加入布局：从"视图"菜单勾选后，作为页签并入中央区域
+    m_dbcDock = new ads::CDockWidget(m_dockManager, QStringLiteral("DBC 视图"));
+    m_dbcDock->setWidget(m_dbcView);
+
+    m_sendDock = new ads::CDockWidget(m_dockManager, QStringLiteral("发送数据"));
+    m_sendDock->setWidget(m_sendView);
+
+    m_dbcSendDock = new ads::CDockWidget(m_dockManager, QStringLiteral("DBC 发送"));
+    m_dbcSendDock->setWidget(m_dbcSendView);
+
+    for (ads::CDockWidget *dock : { m_dbcDock, m_sendDock, m_dbcSendDock })
+        dockIntoCenterOnDemand(dock);
+}
+
+/*!
+ * 让"按需显示"的视图统一并入中央区域形成页签
+ *
+ * 这些视图创建时没有 addDockWidget，toggleViewAction 无法自行显示它们，
+ * 因此在勾选（triggered(true)）时把它挂到 CAN 视图所在的区域；
+ * 之后取消勾选/再次勾选就由 ADS 自己管理显示与隐藏。
+ */
+void MainWindow::dockIntoCenterOnDemand(ads::CDockWidget *dock)
+{
+    QAction *action = dock->toggleViewAction();
+    connect(action, &QAction::triggered, this, [this, dock](bool checked) {
+        if (!checked || dock->dockAreaWidget() != nullptr)
+            return;
+        ads::CDockAreaWidget *canArea = m_canDock ? m_canDock->dockAreaWidget() : nullptr;
+        m_dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, canArea);
+        dock->toggleView(true);
+    });
 }
 
 void MainWindow::buildMenus()
