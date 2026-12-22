@@ -19,7 +19,11 @@
  * 的形式：每处理一批就回到事件循环，Qt 得以处理输入与重绘。
  *
  * 约定：
- *  - 协程由调用方用 co::start() 启动，启动后不再需要 join（完成时自销毁）；
+ *  - 协程返回值存进成员 co::Task，由该成员独占协程帧，析构即回收；
+ *  - 协程结束后帧不会自毁（final_suspend 挂起），所以 Task 句柄一直有效；
+ *  - 不要把仍在运行（挂在 sleep 上）的 Task 覆盖掉：覆盖会销毁帧，
+ *    而它遗留的 QTimer 回调仍会 resume 这块已释放的内存。用 *_active 标志
+ *    确保上一轮协程真正退出后才启动新一轮；
  *  - 所有等待都绑定一个 QObject 作为生命周期上下文：对象销毁后等待不再恢复，
  *    协程帧由持有它的 co::Task 成员析构时释放，不会悬挂访问；
  *  - co_await co::sleepFor(ctx, ms) 返回 bool：false 表示上下文已销毁，
@@ -36,7 +40,10 @@ public:
             return Task(std::coroutine_handle<promise_type>::from_promise(*this));
         }
         std::suspend_never initial_suspend() noexcept { return {}; }
-        std::suspend_never final_suspend() noexcept { return {}; }
+        // 协程结束后仍保留帧，句柄始终有效，由 Task 析构时统一 destroy。
+        // （若用 suspend_never，帧会在 resume 返回前自毁，Task 里的句柄变悬挂，
+        //   之后的赋值/析构就是 double free——Debug 版会直接报堆损坏。）
+        std::suspend_always final_suspend() noexcept { return {}; }
         void return_void() noexcept {}
         void unhandled_exception()
         {
@@ -73,16 +80,12 @@ public:
             m_handle.destroy();
     }
 
-    /// 放弃所有权：协程完成时自销毁（final_suspend = suspend_never）
-    void detach() { m_handle = {}; }
+    /// 句柄是否有效（协程帧是否存在；协程跑完后仍为 true，直到 Task 析构）
     bool valid() const { return static_cast<bool>(m_handle); }
 
 private:
     std::coroutine_handle<promise_type> m_handle{};
 };
-
-/// 启动一个协程；返回后协程已运行到第一个挂起点
-inline void start(Task &&task) { task.detach(); }
 
 /*!
  * \brief 基于 QTimer 的挂起点

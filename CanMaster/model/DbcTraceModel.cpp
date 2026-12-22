@@ -70,23 +70,35 @@ void DbcTraceModel::appendFrames(const QVector<TraceFrame> &frames)
 
     QSet<int> touched;
     QVector<DbcTraceRow> newRows;
+    const int base = m_rows.size();
 
     for (const TraceFrame &frame : frames) {
         const quint32 key = frameKey(frame);
 
         const auto it = m_index.constFind(key);
         if (it != m_index.constEnd()) {
-            DbcTraceRow &row = m_rows[it.value()];
-            if (row.frame.timestampUs > 0)
-                row.frame.periodMs = double(frame.timestampUs - row.frame.timestampUs) / 1000.0;
-            row.frame = frame;
-            row.count += 1;
+            // 同一批里可能出现同一个 ID 两次：第一次登记进 m_index 时行还在
+            // newRows 里没进 m_rows，此时 index >= base，必须落到 newRows 上，
+            // 否则 m_rows[index] 越界（Debug 版直接 assert）。
+            const int index = it.value();
+            DbcTraceRow *row = nullptr;
+            if (index < base)
+                row = &m_rows[index];
+            else if (index - base < newRows.size())
+                row = &newRows[index - base];
+            if (!row)
+                continue;
+
+            if (row->frame.timestampUs > 0)
+                row->frame.periodMs = double(frame.timestampUs - row->frame.timestampUs) / 1000.0;
+            row->frame = frame;
+            row->count += 1;
             if (m_db)
-                row.signalValues = m_db->decode(frame.id, frame.extended,
-                                           reinterpret_cast<const quint8 *>(frame.data.constData()),
-                                           frame.length)
-                                   .signalValues;
-            touched.insert(it.value());
+                row->signalValues = m_db->decode(frame.id, frame.extended,
+                                                 reinterpret_cast<const quint8 *>(frame.data.constData()),
+                                                 frame.length)
+                                        .signalValues;
+            touched.insert(index);
             continue;
         }
 
@@ -96,11 +108,11 @@ void DbcTraceModel::appendFrames(const QVector<TraceFrame> &frames)
         if (m_db) {
             row.message = m_db->messageById(frame.id, frame.extended);
             row.signalValues = m_db->decode(frame.id, frame.extended,
-                                       reinterpret_cast<const quint8 *>(frame.data.constData()),
-                                       frame.length)
-                              .signalValues;
+                                            reinterpret_cast<const quint8 *>(frame.data.constData()),
+                                            frame.length)
+                                   .signalValues;
         }
-        m_index.insert(key, m_rows.size() + newRows.size());
+        m_index.insert(key, base + newRows.size());
         newRows.append(row);
     }
 

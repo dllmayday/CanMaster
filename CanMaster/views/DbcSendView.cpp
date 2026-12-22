@@ -446,6 +446,11 @@ void DbcSendView::sendOnce()
         stopSend();
         return;
     }
+    if (m_loopActive) {
+        // 上一轮协程还没退出（仍挂在 sleep 上），覆盖 Task 会销毁运行中的帧
+        emit logMessage(QStringLiteral("上一轮发送尚未退出，请稍候再试"));
+        return;
+    }
     if (m_queue.isEmpty()) {
         emit logMessage(QStringLiteral("发送列表为空：请先双击左侧报文加入"));
         return;
@@ -473,6 +478,7 @@ void DbcSendView::stopSend()
 
 co::Task DbcSendView::sendLoop(int intervalMs)
 {
+    m_loopActive = true;
     const int rounds = m_repeatSpin->value();
     int done = 0;
     while (m_running && (rounds < 0 || done < rounds)) {
@@ -515,6 +521,7 @@ co::Task DbcSendView::sendLoop(int intervalMs)
             co_return;
     }
     m_running = false;
+    m_loopActive = false;
     m_sendBtn->setText(QStringLiteral("发送"));
     m_stopBtn->setEnabled(false);
     m_statusLabel->setText(QStringLiteral("空闲，共发送 %1 帧").arg(m_totalSent));

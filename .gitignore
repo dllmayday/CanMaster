@@ -1,2 +1,4 @@
 build
 __cmake_systeminformation/
+.vscode
+.qtcreator

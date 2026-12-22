@@ -89,6 +89,7 @@ private:
     QLabel *m_statusLabel = nullptr;
 
     bool m_running = false;
+    bool m_loopActive = false;   ///< 发送协程是否仍存活（退出前不能覆盖 Task）
     quint64 m_totalSent = 0;
     co::Task m_loop;
 };

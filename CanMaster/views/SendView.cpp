@@ -474,6 +474,11 @@ void SendView::startImmediateSend()
         emit logMessage(QStringLiteral("已停止连续发送"));
         return;
     }
+    if (m_formActive) {
+        // 上一轮协程还挂在 sleep 上，此时覆盖 Task 会销毁正在运行的帧
+        emit logMessage(QStringLiteral("上一轮发送尚未退出，请稍候再试"));
+        return;
+    }
     CanSendRequest request;
     QString error;
     if (!buildRequestFromForm(&request, &error)) {
@@ -487,6 +492,7 @@ void SendView::startImmediateSend()
 
 co::Task SendView::immediateLoop(int repeat, int intervalMs)
 {
+    m_formActive = true;
     const quint64 total = repeat < 0 ? std::numeric_limits<quint64>::max() : quint64(repeat);
     quint64 sent = 0;
     while (m_formRunning && sent < total) {
@@ -504,6 +510,7 @@ co::Task SendView::immediateLoop(int repeat, int intervalMs)
             co_return;
     }
     m_formRunning = false;
+    m_formActive = false;
     m_sendNowBtn->setText(QStringLiteral("立即发送"));
     emit logMessage(QStringLiteral("单帧发送结束：共 %1 帧").arg(sent));
 }
@@ -512,6 +519,10 @@ void SendView::startListSend()
 {
     if (m_listRunning)
         return;
+    if (m_listActive) {
+        emit logMessage(QStringLiteral("上一轮列表发送尚未退出，请稍候再试"));
+        return;
+    }
     if (m_rows->rowCount() == 0) {
         emit logMessage(QStringLiteral("发送列表为空"));
         return;
@@ -532,6 +543,7 @@ void SendView::stopSending()
 
 co::Task SendView::listLoop()
 {
+    m_listActive = true;
     quint64 round = 0;
     while (m_listRunning) {
         ++round;
@@ -561,6 +573,7 @@ co::Task SendView::listLoop()
             co_return;
     }
     m_listRunning = false;
+    m_listActive = false;
     m_startListBtn->setEnabled(true);
     m_stopListBtn->setEnabled(false);
     m_listStatusLabel->setText(QStringLiteral("空闲"));

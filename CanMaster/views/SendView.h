@@ -76,7 +76,9 @@ private:
     QLabel *m_listStatusLabel = nullptr;
 
     bool m_listRunning = false;
+    bool m_listActive = false;   ///< 列表发送协程是否仍存活（未退出前不能覆盖 Task）
     bool m_formRunning = false;
+    bool m_formActive = false;   ///< 单帧发送协程是否仍存活
     co::Task m_listLoop;
     co::Task m_formLoop;
 };
