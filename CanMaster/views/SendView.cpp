@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -182,12 +183,6 @@ void SendView::buildUi()
     bottom->addWidget(importBtn);
     bottom->addWidget(exportBtn);
     bottom->addStretch(1);
-    bottom->addWidget(new QLabel(QStringLiteral("发送间隔:"), listBox));
-    m_listIntervalSpin = new QSpinBox(listBox);
-    m_listIntervalSpin->setRange(0, 600000);
-    m_listIntervalSpin->setValue(100);
-    m_listIntervalSpin->setSuffix(QStringLiteral(" ms"));
-    bottom->addWidget(m_listIntervalSpin);
     m_startListBtn = new QPushButton(QStringLiteral("启动列表发送"), listBox);
     m_startListBtn->setProperty("accent", true);
     m_stopListBtn = new QPushButton(QStringLiteral("停止"), listBox);
@@ -529,6 +524,11 @@ void SendView::startListSend()
         emit logMessage(QStringLiteral("发送列表为空"));
         return;
     }
+    // 清掉上一轮遗留的到期时间戳，让本轮所有勾选项立即发出第一帧
+    for (int r = 0; r < m_rows->rowCount(); ++r) {
+        if (QTableWidgetItem *item = m_rows->item(r, RowInterval))
+            item->setData(Qt::UserRole, QVariant());
+    }
     m_listRunning = true;
     m_startListBtn->setEnabled(false);
     m_stopListBtn->setEnabled(true);
@@ -543,35 +543,70 @@ void SendView::stopSending()
     m_listStatusLabel->setText(QStringLiteral("已停止"));
 }
 
+/*!
+ * 列表发送：每行按自己的间隔独立定时，互不累加。
+ *
+ * 每行的下一次到期时刻记录在 RowInterval 单元格的 Qt::UserRole 里
+ * （相对本轮 QElapsedTimer 起点的毫秒数）：主循环只比较"现在"和各行的 due，
+ * 把到期的行各发一遍，然后睡到最近的一个到期点。
+ *  - 各行真实周期 = 自己填的间隔，不会因为列表里还有别的报文而被拉长；
+ *  - due 存在单元格上，行被上移/下移时随单元格一起移动，行被删除即随之消失；
+ *  - 若某行落后超过一个周期（例如界面被卡住），从当前时刻重新计时，不补发。
+ */
 co::Task SendView::listLoop()
 {
     m_listActive = true;
-    quint64 round = 0;
+    QElapsedTimer clock;
+    clock.start();
+    quint64 sentTotal = 0;
+
     while (m_listRunning) {
-        ++round;
+        const qint64 now = clock.elapsed();
+        qint64 nextWake = -1;
+        bool hasRow = false;
         bool sentAny = false;
+
         for (int row = 0; row < m_rows->rowCount() && m_listRunning; ++row) {
             QTableWidgetItem *check = m_rows->item(row, RowEnabled);
             if (!check || check->checkState() != Qt::Checked)
                 continue;
-            CanSendRequest request;
-            QString error;
-            if (!buildRequestFromRow(row, &request, &error)) {
-                setRowStatus(row, QStringLiteral("参数错误"));
-                continue;
+            hasRow = true;
+
+            QTableWidgetItem *intervalItem = m_rows->item(row, RowInterval);
+            const int intervalMs = qMax(1, intervalItem ? intervalItem->text().trimmed().toInt() : 0);
+            const QVariant stored = intervalItem ? intervalItem->data(Qt::UserRole) : QVariant();
+            qint64 due = stored.isValid() ? stored.toLongLong() : now;
+
+            if (due <= now) {
+                CanSendRequest request;
+                QString error;
+                if (!buildRequestFromRow(row, &request, &error)) {
+                    setRowStatus(row, QStringLiteral("参数错误"));
+                } else {
+                    const bool ok = sendOnce(request);
+                    setRowStatus(row, ok ? QStringLiteral("成功") : QStringLiteral("失败"));
+                    ++sentTotal;
+                    sentAny = true;
+                }
+                due = due + intervalMs;
+                if (due <= now)
+                    due = now + intervalMs;
+                if (intervalItem)
+                    intervalItem->setData(Qt::UserRole, due);
             }
-            const bool ok = sendOnce(request);
-            setRowStatus(row, ok ? QStringLiteral("成功") : QStringLiteral("失败"));
-            sentAny = true;
-            if (!co_await co::sleepFor(this, qMax(1, m_listIntervalSpin->value())))
-                co_return;
+            if (nextWake < 0 || due < nextWake)
+                nextWake = due;
         }
-        m_listStatusLabel->setText(QStringLiteral("已发送 %1 轮").arg(round));
-        if (!sentAny) {
+
+        if (!hasRow) {
             emit logMessage(QStringLiteral("没有勾选任何发送项，列表发送结束"));
             break;
         }
-        if (!co_await co::sleepFor(this, qMax(1, m_listIntervalSpin->value())))
+        if (sentAny)
+            m_listStatusLabel->setText(QStringLiteral("已发送 %1 帧").arg(sentTotal));
+
+        const int waitMs = int(qBound<qint64>(qint64(1), nextWake - now, qint64(600000)));
+        if (!co_await co::sleepFor(this, waitMs))
             co_return;
     }
     m_listRunning = false;

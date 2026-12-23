@@ -3,6 +3,9 @@
 
 #include <QMainWindow>
 
+#include <memory>
+#include <thread>
+
 #include "UdsResponder.h"
 #include "dbc/DbcDatabase.h"
 
@@ -36,6 +39,13 @@ public:
     ~MainWindow() override;
 
 private:
+    /// 后台解析 DBC 的结果：解析成功时 db 非空，失败时只有 error 有效
+    struct DbcLoadResult {
+        std::unique_ptr<as::dbc::DbcDatabase> db;
+        QString error;
+        QString path;
+    };
+
     void buildToolBar();
     void buildDocks();
     void buildMenus();
@@ -43,7 +53,15 @@ private:
     void dockIntoCenterOnDemand(ads::CDockWidget *dock);
 
     void toggleConnection();
+    /*!
+     * \brief 选择 DBC 文件并在工作线程里解析，解析完成后回投到 GUI 线程换库
+     *
+     * 大文件（几 MB、上万信号）解析需要秒级时间，同步解析会冻住整个窗口，
+     * 因此这里只做"选文件 + 起线程"，结果统一由 applyLoadedDbc() 落地。
+     */
     void loadDbc();
+    /// 在 GUI 线程里接管解析结果：成功换库并下发给视图，失败保留旧库
+    void applyLoadedDbc(const std::shared_ptr<DbcLoadResult> &result);
     void openUdsConfig();
     void appendLog(const QString &text);
     void updateConnectionUi(bool open, const QString &name);
@@ -55,7 +73,12 @@ private:
     ads::CDockWidget *m_dbcSendDock = nullptr;
     ads::CDockWidget *m_logDock = nullptr;
 
-    as::dbc::DbcDatabase m_dbc;
+    /// 当前生效的 DBC：指针形式，解析线程拿到新库后整体替换
+    /// （DbcDatabase 不可拷贝/移动，只能在"换指针"这一层做原子切换）
+    std::unique_ptr<as::dbc::DbcDatabase> m_dbc;
+    /// DBC 解析工作线程：一次性任务，每次导入新建，下次导入前 join 回收
+    std::thread m_dbcThread;
+    bool m_dbcLoading = false;   ///< 解析进行中，用于阻止重复触发
     UdsConfig m_udsConfig;
 
     CanTraceView *m_canView = nullptr;

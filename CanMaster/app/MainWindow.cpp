@@ -55,6 +55,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 MainWindow::~MainWindow()
 {
+    // 解析线程捕获了 this 用于回投结果，必须等它结束后再拆窗口；
+    // 回投用 QueuedConnection，队列里残留的调用会随 QObject 析构被丢弃
+    if (m_dbcThread.joinable())
+        m_dbcThread.join();
     BusSession::instance().close();
 }
 
@@ -200,22 +204,64 @@ void MainWindow::toggleConnection()
 
 void MainWindow::loadDbc()
 {
+    if (m_dbcLoading) {
+        appendLog(QStringLiteral("上一个 DBC 仍在解析中，请稍候…"));
+        return;
+    }
+
     const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("导入 DBC"), QString(),
                                                       QStringLiteral("DBC (*.dbc)"));
     if (path.isEmpty())
         return;
 
-    if (!m_dbc.loadFromFile(path)) {
-        QMessageBox::critical(this, QStringLiteral("DBC 导入失败"), m_dbc.lastError());
+    // 上一次解析已结束，回收线程句柄后再起新的（一次性任务，不复用线程）
+    if (m_dbcThread.joinable())
+        m_dbcThread.join();
+
+    m_dbcLoading = true;
+    statusBar()->showMessage(QStringLiteral("正在解析 DBC：%1 …").arg(path));
+    appendLog(QStringLiteral("开始解析 DBC：%1").arg(path));
+
+    // 工作线程里只碰自己的 DbcDatabase（纯 C++、无 QObject），
+    // 解析完成后把整个库的所有权回投到 GUI 线程，期间旧库保持可用。
+    auto result = std::make_shared<DbcLoadResult>();
+    result->path = path;
+    m_dbcThread = std::thread([this, result]() {
+        auto db = std::make_unique<as::dbc::DbcDatabase>();
+        if (db->loadFromFile(result->path))
+            result->db = std::move(db);
+        else
+            result->error = db->lastError();
+
+        QMetaObject::invokeMethod(this, [this, result]() { applyLoadedDbc(result); },
+                                  Qt::QueuedConnection);
+    });
+}
+
+/*!
+ * 在 GUI 线程里接管解析结果
+ *
+ * 换库与 setDatabase() 之间不会回到事件循环，因此视图拿到新指针时
+ * 旧指针虽已释放也不会被访问；解析失败则完全保留旧库。
+ */
+void MainWindow::applyLoadedDbc(const std::shared_ptr<DbcLoadResult> &result)
+{
+    m_dbcLoading = false;
+    statusBar()->showMessage(QStringLiteral("就绪"));
+
+    if (!result->db) {
+        appendLog(QStringLiteral("DBC 解析失败：%1").arg(result->error));
+        QMessageBox::critical(this, QStringLiteral("DBC 导入失败"), result->error);
         return;
     }
 
-    m_dbcView->setDatabase(&m_dbc);
-    m_dbcSendView->setDatabase(&m_dbc);
+    m_dbc = std::move(result->db);
+    m_dbcView->setDatabase(m_dbc.get());
+    m_dbcSendView->setDatabase(m_dbc.get());
     appendLog(QStringLiteral("DBC 已导入：%1（%2 条报文，%3 个信号）")
-                  .arg(path)
-                  .arg(m_dbc.messages().size())
-                  .arg(m_dbc.stats().signalCount));
+                  .arg(result->path)
+                  .arg(m_dbc->messages().size())
+                  .arg(m_dbc->stats().signalCount));
 }
 
 void MainWindow::openUdsConfig()

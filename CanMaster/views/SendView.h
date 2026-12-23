@@ -20,7 +20,7 @@ class QTableWidget;
  * 参照主流上位机的"帧发送 / 列表发送"布局：
  *  - 上方按 通道 / 帧类型 / CAN类型 / 帧格式 / ID / 数据 / 次数 / 间隔 组帧，
  *    可立即发送（按次数与间隔循环）或加入下方列表；
- *  - 下方列表可勾选、排序、增删、导入导出，并用协程按间隔循环发送。
+ *  - 下方列表可勾选、排序、增删、导入导出，并用协程按每行自己的间隔循环发送。
  */
 class SendView : public QWidget
 {
@@ -72,7 +72,6 @@ private:
     QTableWidget *m_rows = nullptr;
     QPushButton *m_startListBtn = nullptr;
     QPushButton *m_stopListBtn = nullptr;
-    QSpinBox *m_listIntervalSpin = nullptr;
     QLabel *m_listStatusLabel = nullptr;
 
     bool m_listRunning = false;
